@@ -1,0 +1,229 @@
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "students")
+public class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int studentId;
+    private String name;
+    private double balance;
+
+    @ManyToOne
+    @JoinColumn(name = "course_id")
+    private Course course;
+
+    // Constructors, getters, setters
+}
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "courses")
+public class Course {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int courseId;
+    private String courseName;
+    private int duration; // in weeks
+
+    // Constructors, getters, setters
+}
+import jakarta.persistence.*;
+import java.util.Date;
+
+@Entity
+@Table(name = "payments")
+public class Payment {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int paymentId;
+    private double amount;
+    private Date date;
+
+    @ManyToOne
+    @JoinColumn(name = "student_id")
+    private Student student;
+
+    // Constructors, getters, setters
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.Transaction;
+import java.util.List;
+
+public class StudentDAO {
+    private SessionFactory sessionFactory;
+
+    public StudentDAO(SessionFactory sessionFactory) {
+        this.sessionFactory = sessionFactory;
+    }
+
+    public void saveStudent(Student student) {
+        Session session = sessionFactory.openSession();
+        Transaction tx = session.beginTransaction();
+        session.save(student);
+        tx.commit();
+        session.close();
+    }
+
+    public Student getStudent(int id) {
+        Session session = sessionFactory.openSession();
+        Student student = session.get(Student.class, id);
+        session.close();
+        return student;
+    }
+
+    public List<Student> getAllStudents() {
+        Session session = sessionFactory.openSession();
+        List<Student> students = session.createQuery("from Student", Student.class).list();
+        session.close();
+        return students;
+    }
+
+    public void updateStudent(Student student) {
+        Session session = sessionFactory.openSession();
+        Transaction tx = session.beginTransaction();
+        session.update(student);
+        tx.commit();
+        session.close();
+    }
+
+    public void deleteStudent(Student student) {
+        Session session = sessionFactory.openSession();
+        Transaction tx = session.beginTransaction();
+        session.delete(student);
+        tx.commit();
+        session.close();
+    }
+}
+import org.springframework.transaction.annotation.Transactional;
+
+public class FeeService {
+    private StudentDAO studentDAO;
+
+    public FeeService(StudentDAO studentDAO) {
+        this.studentDAO = studentDAO;
+    }
+
+    @Transactional
+    public void payFee(int studentId, double amount) {
+        Student student = studentDAO.getStudent(studentId);
+        if(student != null && student.getBalance() >= amount) {
+            student.setBalance(student.getBalance() - amount);
+            studentDAO.updateStudent(student);
+            System.out.println("Payment successful. Remaining balance: " + student.getBalance());
+        } else {
+            throw new RuntimeException("Insufficient balance or student not found!");
+        }
+    }
+
+    @Transactional
+    public void refundFee(int studentId, double amount) {
+        Student student = studentDAO.getStudent(studentId);
+        if(student != null) {
+            student.setBalance(student.getBalance() + amount);
+            studentDAO.updateStudent(student);
+            System.out.println("Refund successful. Updated balance: " + student.getBalance());
+        } else {
+            throw new RuntimeException("Student not found!");
+        }
+    }
+}
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration as SpringConfig;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.orm.hibernate5.HibernateTransactionManager;
+
+@SpringConfig
+@EnableTransactionManagement
+public class AppConfig {
+
+    @Bean
+    public SessionFactory sessionFactory() {
+        return new Configuration().configure().buildSessionFactory();
+    }
+
+    @Bean
+    public StudentDAO studentDAO() {
+        return new StudentDAO(sessionFactory());
+    }
+
+    @Bean
+    public FeeService feeService() {
+        return new FeeService(studentDAO());
+    }
+
+    @Bean
+    public HibernateTransactionManager transactionManager() {
+        return new HibernateTransactionManager(sessionFactory());
+    }
+}
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import java.util.Scanner;
+
+public class MainApp {
+    public static void main(String[] args) {
+        ApplicationContext context = new AnnotationConfigApplicationContext(AppConfig.class);
+        StudentDAO studentDAO = context.getBean(StudentDAO.class);
+        FeeService feeService = context.getBean(FeeService.class);
+
+        Scanner sc = new Scanner(System.in);
+        System.out.println("1. Add Student\n2. Pay Fee\n3. Refund Fee\n4. View Students");
+        int choice = sc.nextInt();
+        sc.nextLine();
+
+        switch(choice) {
+            case 1:
+                System.out.print("Enter student name: ");
+                String name = sc.nextLine();
+                Student s = new Student();
+                s.setName(name);
+                s.setBalance(0);
+                studentDAO.saveStudent(s);
+                System.out.println("Student added successfully!");
+                break;
+            case 2:
+                System.out.print("Enter student ID: ");
+                int id = sc.nextInt();
+                System.out.print("Enter amount to pay: ");
+                double amt = sc.nextDouble();
+                feeService.payFee(id, amt);
+                break;
+            case 3:
+                System.out.print("Enter student ID: ");
+                id = sc.nextInt();
+                System.out.print("Enter amount to refund: ");
+                amt = sc.nextDouble();
+                feeService.refundFee(id, amt);
+                break;
+            case 4:
+                studentDAO.getAllStudents().forEach(st -> System.out.println(st.getStudentId() + ": " + st.getName()));
+                break;
+        }
+    }
+}
+CREATE TABLE courses (
+    course_id INT AUTO_INCREMENT PRIMARY KEY,
+    course_name VARCHAR(50),
+    duration INT
+);
+
+CREATE TABLE students (
+    student_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50),
+    balance DOUBLE,
+    course_id INT,
+    FOREIGN KEY (course_id) REFERENCES courses(course_id)
+);
+
+CREATE TABLE payments (
+    payment_id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT,
+    amount DOUBLE,
+    date DATETIME,
+    FOREIGN KEY (student_id) REFERENCES students(student_id)
+);
+
+}
